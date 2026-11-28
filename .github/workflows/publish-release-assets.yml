@@ -40,22 +40,7 @@ jobs:
           test "$(stat -c '%s' dist/FMRS_Beta_0.4.5.8_Setup_x64.exe)" = '55177402'
           test "$(stat -c '%s' dist/fmrs-fm27-0.4.5.8.fmrs)" = '170052745'
           test "$(stat -c '%s' dist/manifest.json)" = '589'
-          python3 - &'lt; 'lt;PY'
-          import base64, json
-          from pathlib import Path
-          envelope = json.loads(Path('dist/manifest.json').read_text(encoding='utf-8'))
-          assert envelope.get('schema') == 'fmrs-signed-manifest-v1'
-          assert envelope.get('signature_b64')
-          payload = json.loads(base64.b64decode(envelope['payload_b64'], validate=True))
-          assert payload['schema'] == 'fmrs-release-payload-v1'
-          assert payload['game'] == 'FM27'
-          assert payload['version'] == '0.4.5.8'
-          assert payload['app_min_version'] == '0.4.5.7'
-          assert payload['package_file'] == 'fmrs-fm27-0.4.5.8.fmrs'
-          assert payload['package_size'] == 170052745
-          assert payload['package_sha256'].upper() == '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA'
-          print('Signed manifest envelope and release metadata verified.')
-          PY
+ python3 -c "import base64,json,pathlib; e=json.loads(pathlib.Path('dist/manifest.json').read_text(encoding='utf-8')); assert e.get('schema') == 'fmrs-signed-manifest-v1'; assert e.get('signature_b64'); p=json.loads(base64.b64decode(e['payload_b64'], validate=True)); assert p['schema'] == 'fmrs-release-payload-v1'; assert p['game'] == 'FM27'; assert p['version'] == '0.4.5.8'; assert p['app_min_version'] == '0.4.5.7'; assert p['package_file'] == 'fmrs-fm27-0.4.5.8.fmrs'; assert p['package_size'] == 170052745; assert p['package_sha256'].upper() == '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA'; print('Signed manifest envelope and release metadata verified.')"
       - name: Upload the verified files to the existing GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
