@@ -118,6 +118,9 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isPrerelease,isDraft \
+            --jq '.isPrerelease == true and .isDraft == false' | grep -qx true
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --json assets,isPrerelease,isDraft \
             --jq '
               {
