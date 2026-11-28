@@ -1,22 +1,23 @@
 name: Attach verified FMRS release assets
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/publish-release-assets.yml"
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Release tag to mirror
-        required: true
-        type: choice
-        options:
-          - v0.4.5.8
-        default: v0.4.5.8
 
 permissions:
   contents: write
 
 concurrency:
-  group: attach-fmrs-${{ inputs.release_tag }}
+  group: attach-fmrs-v0.4.5.8
   cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v0.4.5.8
+  PREVIEW_BASE: https://preview.fmrs-release-preview-20261127.pages.dev
 
 jobs:
   attach-assets:
@@ -24,27 +25,59 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Download exact Preview release files and verify them
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+      - name: Download exact Preview files and verify their hashes
         shell: bash
         run: |
           set -euo pipefail
-          test "$RELEASE_TAG" = "v0.4.5.8"
           mkdir -p dist
-          base="https://preview.fmrs-release-preview-20261127.pages.dev"
-          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$base/api/download/installer" -o dist/FMRS_Beta_0.4.5.8_Setup_x64.exe
-          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$base/api/releases/FM27/package/0.4.5.8" -o dist/fmrs-fm27-0.4.5.8.fmrs
-          curl --fail --location --retry 3 --connect-timeout 30 --max-time 60 "$base/api/releases/FM27/manifest" -o dist/manifest.json
-          printf '%s  %s\n' '2F57928ED4129657D61FFF34E41661FB61FAA715513F1D7688618A1AD8E25E4C' 'dist/FMRS_Beta_0.4.5.8_Setup_x64.exe' '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA' 'dist/fmrs-fm27-0.4.5.8.fmrs' '321D1D605C264EC8D71986496CBBD594DAC93A6847E8B986BD81C2123115CFB2' 'dist/manifest.json' | sha256sum --check --strict
+
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 \
+            "$PREVIEW_BASE/api/download/installer" \
+            -o dist/FMRS_Beta_0.4.5.8_Setup_x64.exe
+
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 \
+            "$PREVIEW_BASE/api/releases/FM27/package/0.4.5.8" \
+            -o dist/fmrs-fm27-0.4.5.8.fmrs
+
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 60 \
+            "$PREVIEW_BASE/api/releases/FM27/manifest" \
+            -o dist/manifest.json
+
+          printf '%s  %s\n' \
+            '2F57928ED4129657D61FFF34E41661FB61FAA715513F1D7688618A1AD8E25E4C' 'dist/FMRS_Beta_0.4.5.8_Setup_x64.exe' \
+            '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA' 'dist/fmrs-fm27-0.4.5.8.fmrs' \
+            '321D1D605C264EC8D71986496CBBD594DAC93A6847E8B986BD81C2123115CFB2' 'dist/manifest.json' \
+            | sha256sum --check --strict
+
           test "$(stat -c '%s' dist/FMRS_Beta_0.4.5.8_Setup_x64.exe)" = '55177402'
           test "$(stat -c '%s' dist/fmrs-fm27-0.4.5.8.fmrs)" = '170052745'
           test "$(stat -c '%s' dist/manifest.json)" = '589'
- python3 -c "import base64,json,pathlib; e=json.loads(pathlib.Path('dist/manifest.json').read_text(encoding='utf-8')); assert e.get('schema') == 'fmrs-signed-manifest-v1'; assert e.get('signature_b64'); p=json.loads(base64.b64decode(e['payload_b64'], validate=True)); assert p['schema'] == 'fmrs-release-payload-v1'; assert p['game'] == 'FM27'; assert p['version'] == '0.4.5.8'; assert p['app_min_version'] == '0.4.5.7'; assert p['package_file'] == 'fmrs-fm27-0.4.5.8.fmrs'; assert p['package_size'] == 170052745; assert p['package_sha256'].upper() == '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA'; print('Signed manifest envelope and release metadata verified.')"
-      - name: Upload the verified files to the existing GitHub Release
+
+          jq -e '
+            .schema == "fmrs-signed-manifest-v1" and
+            (.signature_b64 | type == "string" and length > 0) and
+            (.payload_b64 | type == "string" and length > 0)
+          ' dist/manifest.json > /dev/null
+
+          payload="$(jq -er '.payload_b64' dist/manifest.json | base64 --decode)"
+          printf '%s' "$payload" | jq -e \
+            --arg expected_sha '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA' \
+            '
+              .schema == "fmrs-release-payload-v1" and
+              .game == "FM27" and
+              .version == "0.4.5.8" and
+              .app_min_version == "0.4.5.7" and
+              .package_file == "fmrs-fm27-0.4.5.8.fmrs" and
+              .package_format == "FMRSENC1" and
+              .package_size == 170052745 and
+              (.package_sha256 | ascii_upcase) == $expected_sha
+            ' > /dev/null
+
+          echo "All three Preview files passed size, SHA-256 and manifest metadata checks."
+
+      - name: Upload the verified files to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -53,12 +86,30 @@ jobs:
             dist/FMRS_Beta_0.4.5.8_Setup_x64.exe \
             dist/fmrs-fm27-0.4.5.8.fmrs \
             dist/manifest.json \
+            --clobber \
             --repo "$GITHUB_REPOSITORY"
-      - name: Summarize attached assets
-        shell: bash
+
+      - name: Verify the three GitHub Release assets
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name, (.size|tostring)] | @tsv'
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq '
+              .assets
+              | map({name: .name, size: .size})
+              | sort_by(.name)
+            '
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq '
+              [.assets[].name]
+              | sort
+              | . == [
+                  "FMRS_Beta_0.4.5.8_Setup_x64.exe",
+                  "fmrs-fm27-0.4.5.8.fmrs",
+                  "manifest.json"
+                ]
+            ' | grep -qx true
