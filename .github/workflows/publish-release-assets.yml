@@ -12,11 +12,11 @@ permissions:
   contents: write
 
 concurrency:
-  group: attach-fmrs-v0.4.5.8
+  group: attach-fmrs-v0.4.5.9
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: v0.4.5.8
+  RELEASE_TAG: v0.4.5.9
   PREVIEW_BASE: https://preview.fmrs-release-preview-20261127.pages.dev
 
 jobs:
@@ -25,7 +25,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Download exact Preview files and verify their hashes
+      - name: Checkout release notes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create or verify the 0.4.5.9 prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; existing release is retained."
+          else
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "FMRS Beta 0.4.5.9 - Preview" \
+              --notes-file RELEASE_NOTES_0.4.5.9.md \
+              --prerelease
+          fi
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+
+      - name: Download the exact Preview installer, FM27 package and manifest
         shell: bash
         run: |
           set -euo pipefail
@@ -33,7 +56,7 @@ jobs:
 
           curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 \
             "$PREVIEW_BASE/api/download/installer" \
-            -o dist/FMRS_Beta_0.4.5.8_Setup_x64.exe
+            -o dist/FMRS_Beta_0.4.5.9_Setup_x64.exe
 
           curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 \
             "$PREVIEW_BASE/api/releases/FM27/package/0.4.5.8" \
@@ -44,12 +67,12 @@ jobs:
             -o dist/manifest.json
 
           printf '%s  %s\n' \
-            '2F57928ED4129657D61FFF34E41661FB61FAA715513F1D7688618A1AD8E25E4C' 'dist/FMRS_Beta_0.4.5.8_Setup_x64.exe' \
+            '32F73496FD8370BF4399B174BB528AFB647031AB8B737F87C1DCAB1911A61410' 'dist/FMRS_Beta_0.4.5.9_Setup_x64.exe' \
             '33EDC37230C7701223ECF53A1EE9D68568B633DFF5141D8CFC70318C5E7A2DEA' 'dist/fmrs-fm27-0.4.5.8.fmrs' \
             '321D1D605C264EC8D71986496CBBD594DAC93A6847E8B986BD81C2123115CFB2' 'dist/manifest.json' \
             | sha256sum --check --strict
 
-          test "$(stat -c '%s' dist/FMRS_Beta_0.4.5.8_Setup_x64.exe)" = '55177402'
+          test "$(stat -c '%s' dist/FMRS_Beta_0.4.5.9_Setup_x64.exe)" = '55177174'
           test "$(stat -c '%s' dist/fmrs-fm27-0.4.5.8.fmrs)" = '170052745'
           test "$(stat -c '%s' dist/manifest.json)" = '589'
 
@@ -73,34 +96,35 @@ jobs:
               (.package_sha256 | ascii_upcase) == $expected_sha
             ' > /dev/null
 
-          echo "All three Preview files passed size, SHA-256 and manifest metadata checks."
+          echo "Installer 0.4.5.9 and FM27 package/manifest 0.4.5.8 passed size, SHA-256 and compatibility checks."
 
-      - name: Upload the verified files to GitHub Release
+      - name: Upload the three verified files to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
           gh release upload "$RELEASE_TAG" \
-            dist/FMRS_Beta_0.4.5.8_Setup_x64.exe \
+            dist/FMRS_Beta_0.4.5.9_Setup_x64.exe \
             dist/fmrs-fm27-0.4.5.8.fmrs \
             dist/manifest.json \
             --clobber \
             --repo "$GITHUB_REPOSITORY"
 
-      - name: Verify the three GitHub Release assets
+      - name: Verify the exact three GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --json assets \
+            --json assets,isPrerelease,isDraft \
             --jq '
-              .assets
-              | map({name: .name, size: .size})
-              | sort_by(.name)
+              {
+                prerelease: .isPrerelease,
+                draft: .isDraft,
+                assets: (.assets | map({name: .name, size: .size}) | sort_by(.name))
+              }
             '
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --json assets \
@@ -108,7 +132,7 @@ jobs:
               [.assets[].name]
               | sort
               | . == [
-                  "FMRS_Beta_0.4.5.8_Setup_x64.exe",
+                  "FMRS_Beta_0.4.5.9_Setup_x64.exe",
                   "fmrs-fm27-0.4.5.8.fmrs",
                   "manifest.json"
                 ]
